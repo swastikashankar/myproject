@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { initPosthog, posthog } from "@/lib/posthog-client";
+import { posthog } from "@/lib/posthog-client";
 import { isValidEmail } from "@/lib/email";
 
 type SignupState =
@@ -17,7 +17,6 @@ export default function Home() {
   const [signup, setSignup] = useState<SignupState>({ phase: "idle" });
 
   useEffect(() => {
-    initPosthog();
     posthog.capture("waitlist_page_viewed");
   }, []);
 
@@ -30,6 +29,7 @@ export default function Home() {
     e.preventDefault();
 
     if (!isValidEmail(email)) {
+      posthog.capture("waitlist_email_invalid");
       setSignup({ phase: "error", message: "Enter a valid email address." });
       return;
     }
@@ -45,6 +45,7 @@ export default function Home() {
       const data = await res.json();
 
       if (!res.ok) {
+        posthog.capture("waitlist_signup_failed", { status_code: res.status });
         setSignup({
           phase: "error",
           message: data.error ?? "Something went wrong. Try again.",
@@ -52,13 +53,17 @@ export default function Home() {
         return;
       }
 
-      posthog.capture("waitlist_signup_completed");
       if (data.status === "duplicate") {
+        posthog.identify(email, { email });
+        posthog.capture("waitlist_duplicate_joined");
         setSignup({ phase: "duplicate" });
       } else {
+        posthog.identify(email, { email });
+        posthog.capture("waitlist_signup_completed");
         setSignup({ phase: "new", count: data.count });
       }
     } catch {
+      posthog.capture("waitlist_signup_failed", { reason: "network_error" });
       setSignup({
         phase: "error",
         message: "Something went wrong. Try again.",
