@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { addSignup } from "@/lib/db";
 import { isValidEmail } from "@/lib/email";
+import { getPostHogClient } from "@/lib/posthog-server";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
@@ -19,5 +20,17 @@ export async function POST(request: Request) {
   }
 
   const result = await addSignup(email);
+
+  if (result.status === "new") {
+    const posthog = getPostHogClient();
+    posthog.capture({
+      distinctId: email,
+      event: "waitlist_signup_created",
+      properties: { waitlist_position: result.count },
+    });
+    posthog.identify({ distinctId: email, properties: { email } });
+    await posthog.flush();
+  }
+
   return NextResponse.json(result);
 }
